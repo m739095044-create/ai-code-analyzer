@@ -1,17 +1,10 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, boolean } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
- * Extend this file with additional tables as your product grows.
- * Columns use camelCase to match both database fields and generated types.
  */
 export const users = mysqlTable("users", {
-  /**
-   * Surrogate primary key. Auto-incremented numeric value managed by the database.
-   * Use this for relations between tables.
-   */
   id: int("id").autoincrement().primaryKey(),
-  /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
   openId: varchar("openId", { length: 64 }).notNull().unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
@@ -25,4 +18,40 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-// TODO: Add your tables here
+/**
+ * Code analysis records table
+ * Stores all code analysis submissions and results
+ */
+export const codeAnalyses = mysqlTable("code_analyses", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  language: varchar("language", { length: 50 }).notNull(),
+  code: text("code").notNull(),
+  analysisResult: text("analysisResult").notNull(), // JSON string containing full analysis
+  qualityScore: int("qualityScore").notNull(), // 0-100
+  issuesCount: int("issuesCount").default(0).notNull(),
+  securityIssuesCount: int("securityIssuesCount").default(0).notNull(),
+  performanceIssuesCount: int("performanceIssuesCount").default(0).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type CodeAnalysis = typeof codeAnalyses.$inferSelect;
+export type InsertCodeAnalysis = typeof codeAnalyses.$inferInsert;
+
+/**
+ * User preferences and settings
+ */
+export const userSettings = mysqlTable("user_settings", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique(),
+  defaultLanguage: varchar("defaultLanguage", { length: 50 }).default("javascript"),
+  autoAnalyze: boolean("autoAnalyze").default(false),
+  qualityThreshold: int("qualityThreshold").default(70), // Minimum acceptable quality score
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type UserSettings = typeof userSettings.$inferSelect;
+export type InsertUserSettings = typeof userSettings.$inferInsert;

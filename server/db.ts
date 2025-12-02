@@ -1,11 +1,10 @@
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, codeAnalyses, InsertCodeAnalysis, userSettings, InsertUserSettings } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
-// Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
@@ -89,4 +88,120 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// Code Analysis queries
+export async function createCodeAnalysis(analysis: InsertCodeAnalysis) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const result = await db.insert(codeAnalyses).values(analysis);
+  return result;
+}
+
+export async function getUserAnalyses(userId: number, limit: number = 20) {
+  const db = await getDb();
+  if (!db) return [];
+
+  return db
+    .select()
+    .from(codeAnalyses)
+    .where(eq(codeAnalyses.userId, userId))
+    .orderBy(desc(codeAnalyses.createdAt))
+    .limit(limit);
+}
+
+export async function getAnalysisById(id: number, userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+
+  const result = await db
+    .select()
+    .from(codeAnalyses)
+    .where(eq(codeAnalyses.id, id))
+    .limit(1);
+
+  if (result.length === 0) return undefined;
+  
+  // Verify ownership
+  if (result[0].userId !== userId) return undefined;
+  
+  return result[0];
+}
+
+export async function deleteAnalysis(id: number, userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  // First verify ownership
+  const analysis = await getAnalysisById(id, userId);
+  if (!analysis) throw new Error("Analysis not found or unauthorized");
+
+  await db.delete(codeAnalyses).where(eq(codeAnalyses.id, id));
+}
+
+// User Settings queries
+export async function getUserSettings(userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+
+  const result = await db
+    .select()
+    .from(userSettings)
+    .where(eq(userSettings.userId, userId))
+    .limit(1);
+
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function upsertUserSettings(settings: InsertUserSettings) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const existing = await getUserSettings(settings.userId);
+
+  if (existing) {
+    await db
+      .update(userSettings)
+      .set(settings)
+      .where(eq(userSettings.userId, settings.userId));
+  } else {
+    await db.insert(userSettings).values(settings);
+  }
+}
+
+// Analytics queries
+export async function getUserAnalyticsStats(userId: number) {
+  const db = await getDb();
+  if (!db) return null;
+
+  const analyses = await db
+    .select()
+    .from(codeAnalyses)
+    .where(eq(codeAnalyses.userId, userId));
+
+  if (analyses.length === 0) {
+    return {
+      totalAnalyses: 0,
+      averageQualityScore: 0,
+      totalIssues: 0,
+      totalSecurityIssues: 0,
+      totalPerformanceIssues: 0,
+      languageDistribution: {},
+    };
+  }
+
+  const totalQuality = analyses.reduce((sum, a) => sum + a.qualityScore, 0);
+  const languageDistribution: Record<string, number> = {};
+
+  analyses.forEach(a => {
+    languageDistribution[a.language] = (languageDistribution[a.language] || 0) + 1;
+  });
+
+  return {
+    totalAnalyses: analyses.length,
+    averageQualityScore: Math.round(totalQuality / analyses.length),
+    totalIssues: analyses.reduce((sum, a) => sum + a.issuesCount, 0),
+    totalSecurityIssues: analyses.reduce((sum, a) => sum + a.securityIssuesCount, 0),
+    totalPerformanceIssues: analyses.reduce((sum, a) => sum + a.performanceIssuesCount, 0),
+    languageDistribution,
+  };
+}
